@@ -41,7 +41,7 @@ TOWNS = [
 GUST_FLAG_MPH = 35
 
 # Pictures removed so these slides stay blank for your own images: (slide, picture in template)
-BLANK = [(7, "image11.png"), (12, "image19.gif"), (13, "image20.png"), (13, "image21.png"), (13, "image22.png"),
+BLANK = [(5, "image8.png"), (6, "image10.png"), (10, "image14.png"), (7, "image11.png"), (12, "image19.gif"), (13, "image20.png"), (13, "image21.png"), (13, "image22.png"),
          (14, "image23.png"), (14, "image24.png"), (14, "image25.png"), (15, "image15.png"),
          (22, "image41.png"), (19, "image30.png")]
 BLANK_SLIDES = [7, 12, 13, 14]  # on these, everything but the slide title is removed
@@ -570,10 +570,10 @@ def main():
             warn(f"slide {n} ({what}) kept last week's picture: {e}")
 
     # --- Last week
-    job(6, "image10.png", "past 7 days summary (ACIS + NOHRSC)", past_week)
+    # (kept blank by request) job(6, "image10.png", "past 7 days summary (ACIS + NOHRSC)", past_week)
     job(8, "image12.png", "72-hour snowfall analysis (NOHRSC)", nohrsc72)
     job(9, "image13.png", "7-day temperature departure (HPRCC/ACIS)", lambda: get_image(f"{HPRCC}/7dTDeptUS.png"))
-    job(10, "image14.png", "Days 3-7 hazards outlook (BWO)", lambda: local_or_url("docs/days3-7.png", SITE + "days3-7.png"))
+    # (kept blank by request) job(10, "image14.png", "Days 3-7 hazards outlook (BWO)", lambda: local_or_url("docs/days3-7.png", SITE + "days3-7.png"))
     job(11, "image17.png", "Significant river flood outlook (NWS)", lambda: local_or_url("docs/mirror/National_FHO.png", "https://www.weather.gov/images/owp/FHO/National/National_FHO.png"))
     # --- Pattern
     job(15, "image26.gif", "7-day precipitation forecast (WPC)", lambda: get_image("https://www.wpc.ncep.noaa.gov/qpf/p168i.gif"))
@@ -615,7 +615,7 @@ def main():
         if label in fcs:
             job(s, full[s], f"7-day forecast near {label}", lambda f=fcs[label]: forecast_full(f))
     if TOWNS[0][0] in fcs and fcs[TOWNS[0][0]]["grid"]:
-        for s in (5, 18):
+        for s in (18,):
             job(s, "image8.png", f"wind-gust table near {TOWNS[0][0]}", lambda f=fcs[TOWNS[0][0]]: wind_table(f))
 
     # --- Dates
