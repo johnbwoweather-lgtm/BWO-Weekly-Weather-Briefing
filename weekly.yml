@@ -60,23 +60,6 @@ jobs:
           done
       - name: Build this week's deck
         run: python3 scripts/wwo_weekly.py WWO_Weekly_template.pptx site || echo "::warning::Deck could not be built; last week's deck kept"
-      - name: Download page
-        run: |
-          python3 - <<'PY'
-          import json, pathlib
-          s = pathlib.Path("site/status.json")
-          st = json.loads(s.read_text()) if s.exists() else {}
-          items = "".join("<li>" + w + "</li>" for w in st.get("warnings", []))
-          note = ('<p style="color:#c2410c"><b>Slides that kept last week&#39;s picture:</b></p><ul>' + items + "</ul>") if items else "<p>All maps updated.</p>"
-          page = ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-                  '<title>BWO Weekly Weather Briefing</title>'
-                  '<body style="font-family:Arial,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#1f2933">'
-                  '<h1 style="color:#0f2a3d">BWO Weekly Weather Briefing</h1>'
-                  '<p>Deck date: <b>' + st.get("deck_date", "-") + '</b></p>'
-                  '<p><a href="WWO_Weekly.pptx" style="font-size:20px;font-weight:bold;color:#0277bd">Download WWO_Weekly.pptx</a></p>'
-                  + note + '</body>')
-          pathlib.Path("site/index.html").write_text(page)
-          PY
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
