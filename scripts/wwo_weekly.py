@@ -42,8 +42,11 @@ GUST_FLAG_MPH = 35
 
 # Pictures removed so these slides stay blank for your own images: (slide, picture in template)
 BLANK = [(7, "image11.png"), (12, "image19.gif"), (13, "image20.png"), (13, "image21.png"), (13, "image22.png"),
-         (14, "image23.png"), (14, "image24.png"), (14, "image25.png"), (15, "image15.png")]
+         (14, "image23.png"), (14, "image24.png"), (14, "image25.png"), (15, "image15.png"),
+         (22, "image41.png")]
 BLANK_SLIDES = [7, 12, 13, 14]  # on these, everything but the slide title is removed
+DELETE_SLIDES = [24, 25, 26]  # slides removed from the deck (numbers as in the template)
+FORECAST_SLIDES = [17, 20, 21]  # one per town in TOWNS, titled with the town name
 
 CPC = "https://www.cpc.ncep.noaa.gov/products"
 HPRCC = "https://hprcc.unl.edu/products/maps/acis"
@@ -522,6 +525,36 @@ def main():
         files[rels_name] = rels.replace(m.group(0), "").encode("utf8")
         print(f"slide {n}: removed {media}")
 
+    def set_box(n, media, x, y, w, h):
+        """Move/resize the frame of picture `media` on slide n (inches) before the new image is fitted in."""
+        rels = files[f"ppt/slides/_rels/slide{n}.xml.rels"].decode("utf8")
+        m = re.search(rf'<Relationship [^>]*Target="\.\./media/{re.escape(media)}"[^>]*/>', rels)
+        if not m:
+            return
+        rid = re.search(r'Id="([^"]+)"', m.group(0)).group(1)
+        def fix(pm):
+            pic = pm.group(0)
+            if f'r:embed="{rid}"' not in pic:
+                return pic
+            return re.sub(r'<a:off x="-?\d+" y="-?\d+"/>\s*<a:ext cx="\d+" cy="\d+"/>',
+                          f'<a:off x="{int(x*EMU)}" y="{int(y*EMU)}"/><a:ext cx="{int(w*EMU)}" cy="{int(h*EMU)}"/>', pic, count=1)
+        files[f"ppt/slides/slide{n}.xml"] = re.sub(r"<p:pic>.*?</p:pic>", fix, slide_xml(n), flags=re.S).encode("utf8")
+
+    def add_title(n, text):
+        """Add a slide title in the deck's title style (same as the other content slides)."""
+        x = slide_xml(n)
+        if "<p:ph type=\"title\"" in x:
+            return
+        sp = ('<p:sp><p:nvSpPr><p:cNvPr id="9001" name="Location title"/><p:cNvSpPr txBox="1"><a:spLocks noGrp="1"/></p:cNvSpPr>'
+              '<p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="457200" y="457200"/><a:ext cx="8229600" cy="914400"/></a:xfrm>'
+              '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr><p:txBody>'
+              '<a:bodyPr spcFirstLastPara="1" wrap="square" lIns="91425" tIns="45700" rIns="91425" bIns="45700" anchor="ctr" anchorCtr="0"><a:normAutofit/></a:bodyPr>'
+              '<a:lstStyle/><a:p><a:pPr marL="0" lvl="0" indent="0" algn="l" rtl="0"><a:buNone/></a:pPr>'
+              f'<a:r><a:rPr lang="en-US"/><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp>')
+        x = x.replace("</p:grpSpPr>", "</p:grpSpPr>" + sp, 1)
+        files[f"ppt/slides/slide{n}.xml"] = x.encode("utf8")
+        print(f"slide {n}: title '{text}'")
+
     def job(n, media, what, make):
         try:
             put(n, media, make(), what)
@@ -566,12 +599,13 @@ def main():
             fcs[label] = town_forecast(label, lat, lon)
         except Exception as e:  # noqa: BLE001
             warn(f"{label}: NWS forecast unavailable, kept last week's pictures ({e})")
-    full = {17: "image28.png", 20: "image31.png", 21: "image32.png"}
-    strip = {24: "image44.png", 25: "image45.png", 26: "image46.png"}
-    for k, (label, _, _) in enumerate(TOWNS[:3]):
+    full = dict(zip(FORECAST_SLIDES, ["image28.png", "image31.png", "image32.png"]))
+    for k, (label, _, _) in enumerate(TOWNS[:len(full)]):
+        s = FORECAST_SLIDES[k]
+        add_title(s, label)
+        set_box(s, full[s], 0.3, 1.45, 9.4, 5.95)  # below the title
         if label in fcs:
-            s = list(full)[k]; job(s, full[s], f"7-day forecast near {label}", lambda f=fcs[label]: forecast_full(f))
-            s = list(strip)[k]; job(s, strip[s], f"7-day cards near {label}", lambda f=fcs[label]: forecast_strip(f))
+            job(s, full[s], f"7-day forecast near {label}", lambda f=fcs[label]: forecast_full(f))
     if TOWNS[0][0] in fcs and fcs[TOWNS[0][0]]["grid"]:
         for s in (5, 18):
             job(s, "image8.png", f"wind-gust table near {TOWNS[0][0]}", lambda f=fcs[TOWNS[0][0]]: wind_table(f))
@@ -582,6 +616,31 @@ def main():
         x = re.sub(r"(<a:t>)(January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}(</a:t>)",
                    rf"\g<1>{date_txt}\g<3>", slide_xml(n))
         files[f"ppt/slides/slide{n}.xml"] = x.encode("utf8")
+
+    # --- Delete slides
+    pres = files["ppt/presentation.xml"].decode("utf8")
+    prels = files["ppt/_rels/presentation.xml.rels"].decode("utf8")
+    ct = files["[Content_Types].xml"].decode("utf8")
+    for n in DELETE_SLIDES:
+        m = re.search(rf'<Relationship [^>]*Target="slides/slide{n}\.xml"[^>]*/>', prels)
+        if not m:
+            continue
+        rid = re.search(r'Id="([^"]+)"', m.group(0)).group(1)
+        pres = re.sub(rf'<p:sldId [^>]*r:id="{rid}"[^>]*/>', "", pres)
+        prels = prels.replace(m.group(0), "")
+        ct = re.sub(rf'<Override [^>]*PartName="/ppt/slides/slide{n}\.xml"[^>]*/>', "", ct)
+        notes = re.findall(r'Target="\.\./notesSlides/(notesSlide\d+\.xml)"', files.get(f"ppt/slides/_rels/slide{n}.xml.rels", b"").decode("utf8"))
+        for nt in notes:
+            files.pop(f"ppt/notesSlides/{nt}", None); files.pop(f"ppt/notesSlides/_rels/{nt}.rels", None)
+            ct = re.sub(rf'<Override [^>]*PartName="/ppt/notesSlides/{nt}"[^>]*/>', "", ct)
+        files.pop(f"ppt/slides/slide{n}.xml", None); files.pop(f"ppt/slides/_rels/slide{n}.xml.rels", None)
+        print(f"slide {n}: deleted")
+    files["ppt/presentation.xml"] = pres.encode("utf8")
+    files["ppt/_rels/presentation.xml.rels"] = prels.encode("utf8")
+    files["[Content_Types].xml"] = ct.encode("utf8")
+    if "docProps/app.xml" in files:  # keep the slide count right
+        n_slides = len(re.findall(r"<p:sldId ", pres))
+        files["docProps/app.xml"] = re.sub(r"<Slides>\d+</Slides>", f"<Slides>{n_slides}</Slides>", files["docProps/app.xml"].decode("utf8")).encode("utf8")
 
     # --- Drop pictures no slide uses any more (left over from replacements)
     used = set()
