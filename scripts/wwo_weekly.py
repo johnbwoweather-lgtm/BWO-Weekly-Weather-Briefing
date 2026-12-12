@@ -40,6 +40,11 @@ TOWNS = [
 ]
 GUST_FLAG_MPH = 35
 
+# Pictures removed so these slides stay blank for your own images: (slide, picture in template)
+BLANK = [(7, "image11.png"), (12, "image19.gif"), (13, "image20.png"), (13, "image21.png"), (13, "image22.png"),
+         (14, "image23.png"), (14, "image24.png"), (14, "image25.png"), (15, "image15.png")]
+BLANK_SLIDES = [7, 12, 13, 14]  # on these, everything but the slide title is removed
+
 CPC = "https://www.cpc.ncep.noaa.gov/products"
 HPRCC = "https://hprcc.unl.edu/products/maps/acis"
 ERH = "https://www.weather.gov/images/erh/gis"
@@ -179,12 +184,12 @@ def day_cards(periods):
         p = periods[i]
         if p.get("isDaytime"):
             n = periods[i + 1] if i + 1 < len(periods) and not periods[i + 1].get("isDaytime") else None
-            cards.append({"name": p["name"], "icon": p.get("icon"), "hi": p.get("temperature"),
+            cards.append({"name": p["name"], "date": p.get("startTime", "")[:10], "icon": p.get("icon"), "hi": p.get("temperature"),
                           "lo": n.get("temperature") if n else None, "text": p.get("shortForecast", ""),
                           "pop": (p.get("probabilityOfPrecipitation") or {}).get("value")})
             i += 2 if n else 1
         else:
-            cards.append({"name": p["name"], "icon": p.get("icon"), "hi": None, "lo": p.get("temperature"),
+            cards.append({"name": p["name"], "date": p.get("startTime", "")[:10], "icon": p.get("icon"), "hi": None, "lo": p.get("temperature"),
                           "text": p.get("shortForecast", ""), "pop": (p.get("probabilityOfPrecipitation") or {}).get("value")})
             i += 1
     return cards
@@ -230,8 +235,7 @@ def draw_cards(d, img, cards, x0, y0, W):
         ic = icon(c["icon"])
         if ic:
             img.paste(ic, (int(x + (cw - ic.width) / 2), y0 + 40))
-        if c["hi"] is not None:
-            d.text((x + cw / 2, y0 + 118), f"{c['hi']}°F", fill=BLUE, font=font(19, True), anchor="mt")
+        d.text((x + cw / 2, y0 + 118), f"{c['hi']}°F" if c["hi"] is not None else "—", fill=BLUE, font=font(19, True), anchor="mt")
         if c["lo"] is not None:
             d.text((x + cw / 2, y0 + 145), f"Low {c['lo']}°F", fill=MUTE, font=font(14), anchor="mt")
         pop = f" · {c['pop']}% precip" if c["pop"] is not None else ""
@@ -247,39 +251,106 @@ def updated_text(t):
         return ""
 
 
+def short_day(c, k):
+    n = c["name"]
+    return n if n in ("Tonight", "Today", "This Afternoon") or k == 0 else n[:3]
+
+
+def line_chart(d, box, labels, series, unit="°", floor=None, step=10, ref=None):
+    """series: [(values, color, dashed, label_below)] drawn in box (x0, y0, x1, y1)."""
+    x0, y0, x1, y1 = box
+    vals = [v for vs, *_ in series for v in vs if v is not None] + ([ref] if ref is not None else [])
+    if not vals:
+        return
+    lo = floor if floor is not None else (min(vals) // step) * step - step
+    hi = (max(vals) // step) * step + step
+    if hi - lo < 2 * step:
+        hi = lo + 2 * step
+    Y = lambda v: y1 - (v - lo) / (hi - lo) * (y1 - y0)
+    for tk in range(int(lo), int(hi) + 1, step):
+        d.line([x0, Y(tk), x1, Y(tk)], fill=LINE); d.text((x0 - 8, Y(tk)), f"{tk}{unit}", fill=MUTE, font=font(14), anchor="rm")
+    if ref is not None:
+        for xx in range(int(x0), int(x1), 12):
+            d.line([xx, Y(ref), xx + 6, Y(ref)], fill=(125, 200, 240), width=2)
+        d.text((x1 + 4, Y(ref)), f"{ref}°F", fill=LOWC, font=font(13), anchor="lm")
+    n = len(labels); xs = [x0 + 40 + k * (x1 - x0 - 80) / max(n - 1, 1) for k in range(n)]
+    for vs, col, dashed, below in series:
+        pts = [(xs[k], Y(v)) for k, v in enumerate(vs) if v is not None]
+        for a_, b_ in zip(pts, pts[1:]):
+            if dashed:
+                steps = max(int(((b_[0] - a_[0]) ** 2 + (b_[1] - a_[1]) ** 2) ** 0.5 // 10), 1)
+                for j in range(0, steps, 2):
+                    p0 = (a_[0] + (b_[0] - a_[0]) * j / steps, a_[1] + (b_[1] - a_[1]) * j / steps)
+                    p1 = (a_[0] + (b_[0] - a_[0]) * (j + 1) / steps, a_[1] + (b_[1] - a_[1]) * (j + 1) / steps)
+                    d.line([p0, p1], fill=col, width=3)
+            else:
+                d.line([a_, b_], fill=col, width=3)
+        for (x, y), v in zip(pts, [v for v in vs if v is not None]):
+            d.ellipse([x - 6, y - 6, x + 6, y + 6], fill=col)
+            d.text((x, y + (14 if below else -12)), f"{round(v)}{unit}", fill=INK, font=font(17, True), anchor="mt" if below else "mb")
+    for k, lab in enumerate(labels):
+        d.text((xs[k], y1 + 12), lab, fill=MUTE, font=font(15), anchor="mt")
+
+
+def legend(d, x, y, items):
+    for lab, col, dashed in items:
+        if dashed:
+            for xx in (x, x + 14):
+                d.line([xx, y, xx + 8, y], fill=col, width=3)
+        else:
+            d.line([x, y, x + 26, y], fill=col, width=3)
+        d.ellipse([x + 8, y - 5, x + 18, y + 5], fill=col)
+        d.text((x + 34, y), lab, fill=INK, font=font(16), anchor="lm")
+        x += 54 + len(lab) * 9
+
+
 def forecast_full(f):
-    """Cards + daily high/low chart (slides 17, 20, 21)."""
-    W, H = 1060, 820
+    """Like rainforecaster.com/bwo: 7-day cards, highs/lows, precipitation and wind (slides 17, 20, 21)."""
+    W, H = 1400, 1060
     img = Image.new("RGB", (W, H), "white"); d = ImageDraw.Draw(img)
-    d.text((12, 14), f"Source: NWS {f['office']} office · near {f['label']}", fill=MUTE, font=font(17))
-    d.text((W - 12, 14), updated_text(f["updated"]), fill=BLUE, font=font(15), anchor="ra")
-    d.text((W - 12, 40), "Full forecast on weather.gov ›", fill=BLUE, font=font(15), anchor="ra")
-    d.line([12, 70, W - 12, 70], fill=LINE)
+    d.text((16, 12), "7-Day Forecast", fill=INK, font=font(24, True))
+    d.text((16, 48), f"Source: National Weather Service {f['office']} · near {f['label']}", fill=MUTE, font=font(16))
+    d.text((W - 16, 16), updated_text(f["updated"]), fill=BLUE, font=font(16), anchor="ra")
+    d.text((W - 16, 44), "Full forecast on weather.gov ›", fill=BLUE, font=font(16), anchor="ra")
+    d.line([16, 78, W - 16, 78], fill=LINE)
     cards = day_cards(f["periods"])
-    draw_cards(d, img, cards, 12, 90, W - 24)
-    d.text((12, 340), "Daily Temperatures", fill=INK, font=font(20, True))
-    d.text((12, 370), "Daily highs and lows from the National Weather Service forecast", fill=MUTE, font=font(14))
-    # chart
-    hs = [c["hi"] for c in cards]; ls = [c["lo"] for c in cards]
-    vals = [v for v in hs + ls if v is not None]
-    if vals:
-        lo, hi = (min(vals) // 10) * 10 - 10, (max(vals) // 10) * 10 + 10
-        cx0, cx1, cy0, cy1 = 70, W - 40, 420, 770
-        for t in range(int(lo), int(hi) + 1, 10):
-            y = cy1 - (t - lo) / (hi - lo) * (cy1 - cy0)
-            d.line([cx0, y, cx1, y], fill=LINE); d.text((cx0 - 10, y), f"{t}°", fill=MUTE, font=font(14), anchor="rm")
-        n = len(cards); xs = [cx0 + 30 + k * (cx1 - cx0 - 60) / max(n - 1, 1) for k in range(n)]
-        for series, col, dy in ((hs, RED, -12), (ls, LOWC, 14)):
-            pts = [(xs[k], cy1 - (v - lo) / (hi - lo) * (cy1 - cy0)) for k, v in enumerate(series) if v is not None]
-            if len(pts) > 1:
-                d.line(pts, fill=col, width=3)
-            for (x, y), v in zip(pts, [v for v in series if v is not None]):
-                d.ellipse([x - 5, y - 5, x + 5, y + 5], fill=col)
-                d.text((x, y + dy), f"{v}°", fill=INK, font=font(16), anchor="mb" if dy < 0 else "mt")
-        for k, c in enumerate(cards):
-            d.text((xs[k], cy1 + 16), c["name"][:3] if k else "Today", fill=MUTE, font=font(14), anchor="mt")
-        d.line([cx0 + 10, 400, cx0 + 40, 400], fill=RED, width=3); d.text((cx0 + 48, 400), "High", fill=INK, font=font(15), anchor="lm")
-        d.line([cx0 + 110, 400, cx0 + 140, 400], fill=LOWC, width=3); d.text((cx0 + 148, 400), "Low", fill=INK, font=font(15), anchor="lm")
+    draw_cards(d, img, cards, 16, 92, W - 32)
+    labels = [short_day(c, k) for k, c in enumerate(cards)]
+    # Highs and lows
+    d.text((16, 330), "Daily High and Low Temperatures (°F)", fill=BLUE, font=font(19, True))
+    legend(d, 30, 368, [("High", RED, False), ("Low", LOWC, True)])
+    line_chart(d, (70, 400, 680, 980), labels, [([c["hi"] for c in cards], RED, False, False),
+                                                 ([c["lo"] for c in cards], LOWC, True, True)], ref=32)
+    # Precipitation and wind from the NWS grid, one value per card date
+    g, tz = f["grid"], f["tz"]
+    dates = [datetime.fromisoformat(c["date"]).date() if c.get("date") else None for c in cards]
+    pr = grid_daily(g, "quantitativePrecipitation", tz, "sum", lambda mm: mm / 25.4)
+    sn = grid_daily(g, "snowfallAmount", tz, "sum", lambda mm: mm / 25.4)
+    ws = grid_daily(g, "windSpeed", tz, "max", lambda kmh: kmh * 0.621371)
+    gu = grid_daily(g, "windGust", tz, "max", lambda kmh: kmh * 0.621371)
+    X0, X1 = 790, W - 50
+    d.text((X0 - 40, 330), "Precipitation (in)", fill=BLUE, font=font(19, True))
+    rain = [pr.get(dt, 0) if dt else 0 for dt in dates]; snow = [sn.get(dt, 0) if dt else 0 for dt in dates]
+    top = max(max(rain + [0]), 0.1)
+    py0, py1 = 380, 560
+    d.line([X0, py1, X1, py1], fill=MUTE); d.text((X0 - 8, py1), '0"', fill=MUTE, font=font(13), anchor="rm")
+    d.text((X0 - 8, py0), f'{top:.2f}"'.replace('0.10"', '0.1"'), fill=MUTE, font=font(13), anchor="rm")
+    n = len(cards); bw = (X1 - X0) / max(n, 1)
+    for k in range(n):
+        cx = X0 + bw * (k + 0.5)
+        if rain[k] >= 0.005:
+            h = rain[k] / top * (py1 - py0)
+            d.rectangle([cx - bw * 0.3, py1 - h, cx + bw * 0.3, py1], fill=(37, 99, 235))
+            d.text((cx, py1 - h - 4), f'{rain[k]:.2f}"', fill=INK, font=font(15, True), anchor="mb")
+        if snow[k] >= 0.05:
+            d.text((cx, py1 + 30), f'{snow[k]:.1f}" snow', fill=(79, 109, 184), font=font(12, True), anchor="mt")
+        d.text((cx, py1 + 10), labels[k], fill=MUTE, font=font(15), anchor="mt")
+    d.text((X1, py1 + 48), "Bars are total liquid precipitation (includes melted snow).", fill=MUTE, font=font(12), anchor="ra")
+    d.text((X0 - 40, 640), "Wind and Wind Gusts (mph)", fill=BLUE, font=font(19, True))
+    legend(d, X0 - 20, 678, [("Peak wind", (22, 163, 74), False), ("Peak gust", (234, 88, 12), True)])
+    line_chart(d, (X0, 710, X1, 980), labels,
+               [([gu.get(dt) if dt else None for dt in dates], (234, 88, 12), True, False),
+                ([ws.get(dt) if dt else None for dt in dates], (22, 163, 74), False, True)], unit="", floor=0)
     return img
 
 
@@ -310,6 +381,44 @@ def grid_daily(grid_data, key, tz, how, conv):
         else:
             out[start] = min(out.get(start, x), x)
     return out
+
+
+def past_week():
+    """Slide 6: observed weather over the past 7 days from NOAA maps."""
+    W, H = 1230, 500
+    out = Image.new("RGB", (W, H), "white"); d = ImageDraw.Draw(out)
+    d.rectangle([0, 0, W, 60], fill=(15, 42, 61))
+    title = "SIGNIFICANT US WEATHER: PAST 7 DAYS"
+    d.text((20, 30), title, fill="white", font=font(25, True), anchor="lm")
+    tw = d.textlength(title, font=font(25, True))
+    d.text((44 + tw, 30), f"WEEK ENDING {TODAY:%B} {TODAY.day}, {TODAY.year}".upper(), fill=(224, 176, 66), font=font(25, True), anchor="lm")
+    panels = [("Precipitation, last 7 days", f"{HPRCC}/7dPDataUS.png"),
+              ("Temperature vs normal, last 7 days", f"{HPRCC}/7dTDeptUS.png")]
+    ims = [(lab, get_image(u)) for lab, u in panels]
+    try:
+        ims.append(("Snowfall, last 72 hours", nohrsc72()))
+    except Exception as e:  # noqa: BLE001
+        warn(f"slide 6: snowfall panel left out ({e})")
+    n = len(ims); gap = 14; cw = (W - 28 - gap * (n - 1)) // n; top = 74
+    for k, (lab, im) in enumerate(ims):
+        x = 14 + k * (cw + gap)
+        d.text((x + cw / 2, top), lab, fill=(15, 42, 61), font=font(19, True), anchor="mt")
+        im = im.copy(); im.thumbnail((cw, H - top - 64), Image.LANCZOS)
+        out.paste(im, (int(x + (cw - im.width) / 2), top + 34))
+    d.text((14, H - 14), "Sources: NOAA Regional Climate Centers (ACIS, provisional data) and NOAA NOHRSC National Snowfall Analysis.",
+           fill=MUTE, font=font(13), anchor="ls")
+    return out
+
+
+def nohrsc72():
+    c = []
+    for k in range(0, 4):
+        day = (NOW - timedelta(days=k)).astimezone(timezone.utc)
+        for hh in ("12", "00"):
+            tt = day.replace(hour=int(hh), minute=0, second=0, microsecond=0)
+            if tt <= NOW:
+                c.append(f"https://www.nohrsc.noaa.gov/snowfall/data/{tt:%Y%m}/sfav2_CONUS_72h_{tt:%Y%m%d}{hh}.png")
+    return first_image(c)[0]
 
 
 def wind_table(f):
@@ -400,6 +509,19 @@ def main():
         files[f"ppt/slides/slide{n}.xml"] = fit_pic(slide_xml(n), rid, im).encode("utf8")
         print(f"slide {n}: {what}")
 
+    def drop(n, media):
+        """Remove picture `media` from slide n."""
+        rels_name = f"ppt/slides/_rels/slide{n}.xml.rels"
+        rels = files[rels_name].decode("utf8")
+        m = re.search(rf'<Relationship [^>]*Target="\.\./media/{re.escape(media)}"[^>]*/>', rels)
+        if not m:
+            return
+        rid = re.search(r'Id="([^"]+)"', m.group(0)).group(1)
+        x = re.sub(r"<p:pic>(?:(?!</p:pic>).)*?r:embed=\"" + rid + r"\".*?</p:pic>", "", slide_xml(n), flags=re.S)
+        files[f"ppt/slides/slide{n}.xml"] = x.encode("utf8")
+        files[rels_name] = rels.replace(m.group(0), "").encode("utf8")
+        print(f"slide {n}: removed {media}")
+
     def job(n, media, what, make):
         try:
             put(n, media, make(), what)
@@ -407,28 +529,12 @@ def main():
             warn(f"slide {n} ({what}) kept last week's picture: {e}")
 
     # --- Last week
-    job(7, "image11.png", "7-day precipitation (HPRCC/ACIS)", lambda: get_image(f"{HPRCC}/7dPDataUS.png"))
-    def nohrsc72():
-        c = []
-        for k in range(0, 4):
-            day = (NOW - timedelta(days=k)).astimezone(timezone.utc)
-            for hh in ("12", "00"):
-                t = day.replace(hour=int(hh), minute=0, second=0, microsecond=0)
-                if t <= NOW:
-                    c.append(f"https://www.nohrsc.noaa.gov/snowfall/data/{t:%Y%m}/sfav2_CONUS_72h_{t:%Y%m%d}{hh}.png")
-        return first_image(c)[0]
+    job(6, "image10.png", "past 7 days summary (ACIS + NOHRSC)", past_week)
     job(8, "image12.png", "72-hour snowfall analysis (NOHRSC)", nohrsc72)
     job(9, "image13.png", "7-day temperature departure (HPRCC/ACIS)", lambda: get_image(f"{HPRCC}/7dTDeptUS.png"))
     job(10, "image14.png", "Days 3-7 hazards outlook (BWO)", lambda: local_or_url("docs/days3-7.png", SITE + "days3-7.png"))
     job(11, "image17.png", "Significant river flood outlook (NWS)", lambda: local_or_url("docs/mirror/National_FHO.png", "https://www.weather.gov/images/owp/FHO/National/National_FHO.png"))
     # --- Pattern
-    job(12, "image19.gif", "6-10 day 500 mb heights & anomalies (CPC)", lambda: get_image(f"{CPC}/predictions/610day/610day.03.gif"))
-    job(13, "image20.png", "Arctic Oscillation forecast (CPC)", lambda: get_image(f"{CPC}/precip/CWlink/daily_ao_index/ao.gefs.sprd2.png"))
-    job(13, "image21.png", "NAO forecast (CPC)", lambda: get_image(f"{CPC}/precip/CWlink/pna/nao.gefs.sprd2.png"))
-    job(13, "image22.png", "PNA forecast (CPC)", lambda: get_image(f"{CPC}/precip/CWlink/pna/pna.gefs.sprd2.png"))
-    job(14, "image23.png", "high temperature departure (NWS NDFD)", lambda: get_image(f"{ERH}/CONUS_maxt_dep.png"))
-    job(14, "image24.png", "6-10 day temperature outlook (CPC)", lambda: get_image(f"{CPC}/predictions/610day/610temp.new.gif"))
-    job(14, "image25.png", "8-14 day temperature outlook (CPC)", lambda: get_image(f"{CPC}/predictions/814day/814temp.new.gif"))
     job(15, "image26.gif", "7-day precipitation forecast (WPC)", lambda: get_image("https://www.wpc.ncep.noaa.gov/qpf/p168i.gif"))
     job(16, "image27.png", "3-day snowfall forecast (NWS NDFD)", lambda: get_image(f"{ERH}/CONUS_Snow.png"))
     job(19, "image29.png", "6-10 / 8-14 day outlooks (CPC)", lambda: grid([
@@ -444,6 +550,14 @@ def main():
         ("1 Month Precipitation", get_image(f"{CPC}/predictions/30day/off15_prcp.gif")),
         ("3 Month Temperature", get_image(f"{CPC}/predictions/long_range/lead01/off01_temp.gif")),
         ("3 Month Precipitation", get_image(f"{CPC}/predictions/long_range/lead01/off01_prcp.gif"))], 2, 400, 300))
+
+    # --- Slides left blank for your own pictures, and the corner map removed from slide 15
+    for n, media in BLANK:
+        drop(n, media)
+    for n in BLANK_SLIDES:  # also clear leftover drawings and labels, keeping only the slide title
+        x = slide_xml(n)
+        x = re.sub(r"<p:sp>(?:(?!</p:sp>).)*?</p:sp>", lambda m: m.group(0) if "<p:ph" in m.group(0) else "", x, flags=re.S)
+        files[f"ppt/slides/slide{n}.xml"] = x.encode("utf8")
 
     # --- Town forecasts (NWS)
     fcs = {}
@@ -468,16 +582,6 @@ def main():
         x = re.sub(r"(<a:t>)(January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}(</a:t>)",
                    rf"\g<1>{date_txt}\g<3>", slide_xml(n))
         files[f"ppt/slides/slide{n}.xml"] = x.encode("utf8")
-    iss = cpc_issue_day()
-    labels = [f"Today, {md(TODAY)}",
-              span(iss + timedelta(days=6), iss + timedelta(days=10)),
-              span(iss + timedelta(days=8), iss + timedelta(days=14))]
-    x = slide_xml(14)
-    texts = re.findall(r"<a:t>([^<]*)</a:t>", x)
-    olds = [t for t in texts if re.search(r"[A-Z][a-z]{2} \d{1,2}\s*[-–]", t)]
-    for old, new in zip(olds, labels):
-        x = x.replace(f"<a:t>{old}</a:t>", f"<a:t>{new}</a:t>", 1)
-    files["ppt/slides/slide14.xml"] = x.encode("utf8")
 
     # --- Drop pictures no slide uses any more (left over from replacements)
     used = set()
@@ -500,9 +604,24 @@ def main():
             z.writestr(n, b)
     status = {"built": NOW.isoformat(), "deck_date": date_txt, "warnings": warnings}
     (OUTDIR / "status.json").write_text(json.dumps(status, indent=1))
+    write_index(OUTDIR, status)
     print(f"Wrote {out}  ({len(warnings)} warning(s))")
+
+
+def write_index(outdir, st):
+    """Small download page: deck date, link, and any slides that kept last week's picture."""
+    items = "".join(f"<li>{w}</li>" for w in st.get("warnings", []))
+    note = (f'<p style="color:#c2410c"><b>Slides that kept last week&#39;s picture:</b></p><ul>{items}</ul>'
+            if items else "<p>All maps updated.</p>")
+    (outdir / "index.html").write_text(
+        '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        "<title>BWO Weekly Weather Briefing</title>"
+        '<body style="font-family:Arial,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#1f2933">'
+        '<h1 style="color:#0f2a3d">BWO Weekly Weather Briefing</h1>'
+        f'<p>Deck date: <b>{st.get("deck_date", "-")}</b></p>'
+        '<p><a href="WWO_Weekly.pptx" style="font-size:20px;font-weight:bold;color:#0277bd">Download WWO_Weekly.pptx</a></p>'
+        f"{note}</body>")
 
 
 if __name__ == "__main__":
     main()
-
