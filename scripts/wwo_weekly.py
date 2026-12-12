@@ -43,8 +43,9 @@ GUST_FLAG_MPH = 35
 # Pictures removed so these slides stay blank for your own images: (slide, picture in template)
 BLANK = [(5, "image8.png"), (6, "image10.png"), (10, "image14.png"), (7, "image11.png"), (12, "image19.gif"), (13, "image20.png"), (13, "image21.png"), (13, "image22.png"),
          (14, "image23.png"), (14, "image24.png"), (14, "image25.png"), (15, "image15.png"),
-         (22, "image41.png"), (19, "image30.png")]
-BLANK_SLIDES = [7, 12, 13, 14]  # on these, everything but the slide title is removed
+         (22, "image41.png"), (19, "image30.png"),
+         (8, "image12.png"), (11, "image17.png"), (23, "image43.png")]
+BLANK_SLIDES = [7, 8, 11, 12, 13, 14, 23]  # on these, everything but the slide title is removed
 DELETE_SLIDES = [24, 25, 26]  # slides removed from the deck (numbers as in the template)
 FORECAST_SLIDES = [17, 20, 21]  # one per town in TOWNS, titled with the town name
 
@@ -571,26 +572,20 @@ def main():
 
     # --- Last week
     # (kept blank by request) job(6, "image10.png", "past 7 days summary (ACIS + NOHRSC)", past_week)
-    job(8, "image12.png", "72-hour snowfall analysis (NOHRSC)", nohrsc72)
+    # (kept blank by request) job(8, "image12.png", "72-hour snowfall analysis (NOHRSC)", nohrsc72)
     job(9, "image13.png", "7-day temperature departure (HPRCC/ACIS)", lambda: get_image(f"{HPRCC}/7dTDeptUS.png"))
     # (kept blank by request) job(10, "image14.png", "Days 3-7 hazards outlook (BWO)", lambda: local_or_url("docs/days3-7.png", SITE + "days3-7.png"))
-    job(11, "image17.png", "Significant river flood outlook (NWS)", lambda: local_or_url("docs/mirror/National_FHO.png", "https://www.weather.gov/images/owp/FHO/National/National_FHO.png"))
+    # (kept blank by request) job(11, "image17.png", "Significant river flood outlook (NWS)", lambda: local_or_url("docs/mirror/National_FHO.png", "https://www.weather.gov/images/owp/FHO/National/National_FHO.png"))
     # --- Pattern
     job(15, "image26.gif", "7-day precipitation forecast (WPC)", lambda: get_image("https://www.wpc.ncep.noaa.gov/qpf/p168i.gif"))
     job(16, "image27.png", "3-day snowfall forecast (NWS NDFD)", lambda: get_image(f"{ERH}/CONUS_Snow.png"))
     set_box(19, "image29.png", 0.3, 1.3, 9.4, 5.75)
-    job(19, "image29.png", "6-10 day, 8-14 day and week 3-4 outlooks (CPC)", lambda: grid([
+    job(19, "image29.png", "6-10 day and 8-14 day outlooks (CPC)", lambda: grid([
         ("6–10 Day Temperature", get_image(f"{CPC}/predictions/610day/610temp.new.gif")),
         ("8–14 Day Temperature", get_image(f"{CPC}/predictions/814day/814temp.new.gif")),
-        ("Weeks 3–4 Temperature", get_image(f"{CPC}/predictions/WK34/gifs/WK34temp.gif")),
         ("6–10 Day Precipitation", get_image(f"{CPC}/predictions/610day/610prcp.new.gif")),
-        ("8–14 Day Precipitation", get_image(f"{CPC}/predictions/814day/814prcp.new.gif")),
-        ("Weeks 3–4 Precipitation", get_image(f"{CPC}/predictions/WK34/gifs/WK34prcp.gif"))], 3, 420, 325))
-    job(23, "image43.png", "1-month and 3-month outlooks (CPC)", lambda: grid([
-        ("1 Month Temperature", get_image(f"{CPC}/predictions/30day/off15_temp.gif")),
-        ("1 Month Precipitation", get_image(f"{CPC}/predictions/30day/off15_prcp.gif")),
-        ("3 Month Temperature", get_image(f"{CPC}/predictions/long_range/lead01/off01_temp.gif")),
-        ("3 Month Precipitation", get_image(f"{CPC}/predictions/long_range/lead01/off01_prcp.gif"))], 2, 400, 300))
+        ("8–14 Day Precipitation", get_image(f"{CPC}/predictions/814day/814prcp.new.gif"))], 2, 560, 430))
+    # (kept blank by request) job(23, "image43.png", "1-month and 3-month outlooks (CPC)", ...)
 
     # --- Slides left blank for your own pictures, and the corner map removed from slide 15
     for n, media in BLANK:
