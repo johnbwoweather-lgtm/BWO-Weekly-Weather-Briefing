@@ -43,10 +43,18 @@ GUST_FLAG_MPH = 35
 # Pictures removed so these slides stay blank for your own images: (slide, picture in template)
 BLANK = [(7, "image11.png"), (12, "image19.gif"), (13, "image20.png"), (13, "image21.png"), (13, "image22.png"),
          (14, "image23.png"), (14, "image24.png"), (14, "image25.png"), (15, "image15.png"),
-         (22, "image41.png")]
+         (22, "image41.png"), (19, "image30.png")]
 BLANK_SLIDES = [7, 12, 13, 14]  # on these, everything but the slide title is removed
 DELETE_SLIDES = [24, 25, 26]  # slides removed from the deck (numbers as in the template)
 FORECAST_SLIDES = [17, 20, 21]  # one per town in TOWNS, titled with the town name
+
+# Broadcast look: navy title band, cyan section tag, framed maps, footer (template slide numbers)
+STYLE = "professional"   # "professional" (clean, white, navy titles) or "broadcast" (navy title band)
+NAVY, CYAN, SLATE = "0B2545", "00B4D8", "4A6B8A"
+SECTIONS = {6: "LAST WEEK", 7: "LAST WEEK", 8: "LAST WEEK", 9: "LAST WEEK", 10: "IN FOCUS", 11: "RIVERS",
+            12: "THE PATTERN", 13: "THE PATTERN", 14: "THE WEEK AHEAD", 15: "THE WEEK AHEAD", 16: "THE WEEK AHEAD",
+            17: "LOCAL FORECAST", 18: "TAKEAWAYS", 19: "EXTENDED OUTLOOK", 20: "LOCAL FORECAST", 21: "LOCAL FORECAST",
+            23: "LONG RANGE"}
 
 CPC = "https://www.cpc.ncep.noaa.gov/products"
 HPRCC = "https://hprcc.unl.edu/products/maps/acis"
@@ -570,14 +578,14 @@ def main():
     # --- Pattern
     job(15, "image26.gif", "7-day precipitation forecast (WPC)", lambda: get_image("https://www.wpc.ncep.noaa.gov/qpf/p168i.gif"))
     job(16, "image27.png", "3-day snowfall forecast (NWS NDFD)", lambda: get_image(f"{ERH}/CONUS_Snow.png"))
-    job(19, "image29.png", "6-10 / 8-14 day outlooks (CPC)", lambda: grid([
-        ("6 – 10 Day Temperature", get_image(f"{CPC}/predictions/610day/610temp.new.gif")),
-        ("8 – 14 Day Temperature", get_image(f"{CPC}/predictions/814day/814temp.new.gif")),
-        ("6 – 10 Day Precipitation", get_image(f"{CPC}/predictions/610day/610prcp.new.gif")),
-        ("8 – 14 Day Precipitation", get_image(f"{CPC}/predictions/814day/814prcp.new.gif"))], 2, 390, 300))
-    job(19, "image30.png", "Week 3-4 outlooks (CPC)", lambda: grid([
-        ("Weeks 3 and 4 Temperature", get_image(f"{CPC}/predictions/WK34/gifs/WK34temp.gif")),
-        ("Weeks 3 and 4 Precipitation", get_image(f"{CPC}/predictions/WK34/gifs/WK34prcp.gif"))], 2, 400, 300))
+    set_box(19, "image29.png", 0.3, 1.3, 9.4, 5.75)
+    job(19, "image29.png", "6-10 day, 8-14 day and week 3-4 outlooks (CPC)", lambda: grid([
+        ("6–10 Day Temperature", get_image(f"{CPC}/predictions/610day/610temp.new.gif")),
+        ("8–14 Day Temperature", get_image(f"{CPC}/predictions/814day/814temp.new.gif")),
+        ("Weeks 3–4 Temperature", get_image(f"{CPC}/predictions/WK34/gifs/WK34temp.gif")),
+        ("6–10 Day Precipitation", get_image(f"{CPC}/predictions/610day/610prcp.new.gif")),
+        ("8–14 Day Precipitation", get_image(f"{CPC}/predictions/814day/814prcp.new.gif")),
+        ("Weeks 3–4 Precipitation", get_image(f"{CPC}/predictions/WK34/gifs/WK34prcp.gif"))], 3, 420, 325))
     job(23, "image43.png", "1-month and 3-month outlooks (CPC)", lambda: grid([
         ("1 Month Temperature", get_image(f"{CPC}/predictions/30day/off15_temp.gif")),
         ("1 Month Precipitation", get_image(f"{CPC}/predictions/30day/off15_prcp.gif")),
@@ -616,6 +624,9 @@ def main():
         x = re.sub(r"(<a:t>)(January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}(</a:t>)",
                    rf"\g<1>{date_txt}\g<3>", slide_xml(n))
         files[f"ppt/slides/slide{n}.xml"] = x.encode("utf8")
+
+    # --- Broadcast look
+    restyle(files, date_txt)
 
     # --- Delete slides
     pres = files["ppt/presentation.xml"].decode("utf8")
@@ -665,6 +676,114 @@ def main():
     (OUTDIR / "status.json").write_text(json.dumps(status, indent=1))
     write_index(OUTDIR, status)
     print(f"Wrote {out}  ({len(warnings)} warning(s))")
+
+
+def restyle(files, date_txt):
+    """Navy title band + cyan section tag + framed maps + footer on content slides; navy top bar in the master."""
+    E = lambda inch: int(inch * EMU)
+    m = files["ppt/slideMasters/slideMaster1.xml"].decode("utf8")
+    bar = f'<a:srgbClr val="{NAVY}"/>' if STYLE == "broadcast" else '<a:srgbClr val="FFFFFF"/>'
+    m = re.sub(r'(<p:cNvPr id="13" name="Google Shape;13;p30"/>.*?)<a:schemeClr val="accent1"/>',
+               lambda mm: mm.group(1) + bar, m, count=1, flags=re.S)
+    files["ppt/slideMasters/slideMaster1.xml"] = m.encode("utf8")
+    pro = STYLE != "broadcast"
+    run = (f'<a:rPr lang="en-US" sz="{2800 if pro else 3000}" b="1"><a:solidFill><a:srgbClr val="{NAVY if pro else "FFFFFF"}"/></a:solidFill>'
+           f'<a:latin typeface="Arial"/><a:cs typeface="Arial"/></a:rPr>')
+    for n, tag in SECTIONS.items():
+        name = f"ppt/slides/slide{n}.xml"
+        if name not in files:
+            continue
+        x = files[name].decode("utf8")
+        rels = files[f"ppt/slides/_rels/slide{n}.xml.rels"].decode("utf8")
+        # 1) remove small header pictures (old corner tags and thumbnails)
+        def drop_header(pm):
+            pic = pm.group(0)
+            g = re.search(r'<a:off x="(-?\d+)" y="(-?\d+)"/>\s*<a:ext cx="(\d+)" cy="(\d+)"/>', pic)
+            if g:
+                gx, gy, gw, gh = map(int, g.groups())
+                if gy < E(0.5) and (gh < E(0.65) or gx > E(7.5)):
+                    rid = re.search(r'r:embed="([^"]+)"', pic).group(1)
+                    nonlocal_rels.append(rid)
+                    return ""
+            return pic
+        nonlocal_rels = []
+        x = re.sub(r"<p:pic>.*?</p:pic>", drop_header, x, flags=re.S)
+        for rid in nonlocal_rels:
+            if f'r:embed="{rid}"' not in x:
+                rels = re.sub(rf'<Relationship [^>]*Id="{rid}"[^>]*/>', "", rels)
+        # 2) content pictures: below the band, above the footer, thin frame
+        def frame(pm):
+            pic = pm.group(0)
+            g = re.search(r'<a:off x="(-?\d+)" y="(-?\d+)"/>\s*<a:ext cx="(\d+)" cy="(\d+)"/>', pic)
+            if not g:
+                return pic
+            gx, gy, gw, gh = map(int, g.groups())
+            top, bottom, right = E(1.3), E(7.0), E(9.75)
+            if single:   # lone map: fill the content area, keep its shape
+                s = min(E(9.3) / gw, E(5.6) / gh)
+                nw, nh = int(gw * s), int(gh * s)
+                pic = pic[:g.start()] + f'<a:off x="{(E(10) - nw) // 2}" y="{E(1.32) + (E(5.6) - nh) // 2}"/><a:ext cx="{nw}" cy="{nh}"/>' + pic[g.end():]
+                if "<a:ln" not in pic:
+                    pic = pic.replace("</p:spPr>", '<a:ln w="12700"><a:solidFill><a:srgbClr val="C9D3DD"/></a:solidFill></a:ln></p:spPr>', 1)
+                return pic
+            if gy < top:
+                gy = top
+            s = min(1.0, (bottom - gy) / gh, (right - max(gx, E(0.25))) / gw)
+            nw, nh = int(gw * s), int(gh * s)
+            gx = max(E(0.25), gx + (gw - nw) // 2)
+            pic = pic[:g.start()] + f'<a:off x="{gx}" y="{gy}"/><a:ext cx="{nw}" cy="{nh}"/>' + pic[g.end():]
+            if "<a:ln" not in pic:
+                pic = pic.replace("</p:spPr>", '<a:ln w="12700"><a:solidFill><a:srgbClr val="C9D3DD"/></a:solidFill></a:ln></p:spPr>', 1)
+            return pic
+        texts = [sp for sp in re.findall(r"<p:sp>(?:(?!</p:sp>).)*?</p:sp>", x, flags=re.S)
+                 if '<p:ph type="title"' not in sp and re.search(r"<a:t>[^<]*\S", sp)]
+        single = len(re.findall(r"<p:pic>", x)) == 1 and not texts
+        x = re.sub(r"<p:pic>.*?</p:pic>", frame, x, flags=re.S)
+        # 3) title: white, bold, inside the band
+        def title(sm):
+            sp = sm.group(0)
+            if '<p:ph type="title"' not in sp:
+                # other text boxes that sit in the band move below it
+                g = re.search(r'<a:off x="(-?\d+)" y="(-?\d+)"/>', sp)
+                if g and int(g.group(2)) < E(1.25):
+                    sp = sp.replace(g.group(0), f'<a:off x="{g.group(1)}" y="{E(1.3)}"/>', 1)
+                return sp
+            sp = re.sub(r"<p:spPr>.*?</p:spPr>", f'<p:spPr><a:xfrm><a:off x="{E(0.5) if pro else E(0.35)}" y="{E(0.52) if pro else E(0.1)}"/><a:ext cx="{E(9.0) if pro else E(7.0)}" cy="{E(0.6) if pro else E(0.95)}"/></a:xfrm>'
+                        '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr>', sp, count=1, flags=re.S)
+            sp = re.sub(r"<a:rPr[^>]*/>|<a:rPr[^>]*>.*?</a:rPr>", run, sp, flags=re.S)
+            sp = re.sub(r'anchor="\w+"', 'anchor="t"' if pro else 'anchor="ctr"', sp)
+            if pro:
+                sp = re.sub(r"<a:bodyPr([^>]*?)(/?)>", lambda bm: "<a:bodyPr" + re.sub(r'\s[lrtb]Ins="\d+"', "", bm.group(1)) + ' lIns="0" tIns="0" rIns="0" bIns="0"' + bm.group(2) + ">", sp, count=1)
+            return sp
+        x = re.sub(r"<p:sp>(?:(?!</p:sp>).)*?</p:sp>", title, x, flags=re.S)
+        # 4) band + tag (behind everything) and footer
+        band = (f'<p:sp><p:nvSpPr><p:cNvPr id="9101" name="Title band"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>'
+                f'<a:xfrm><a:off x="0" y="0"/><a:ext cx="{E(10)}" cy="{E(1.12)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+                f'<a:solidFill><a:srgbClr val="{NAVY}"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr>'
+                '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>')
+        tagsp = (f'<p:sp><p:nvSpPr><p:cNvPr id="9102" name="Section tag"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>'
+                 f'<a:xfrm><a:off x="{E(7.45)}" y="{E(0.35)}"/><a:ext cx="{E(2.25)}" cy="{E(0.42)}"/></a:xfrm><a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom>'
+                 f'<a:solidFill><a:srgbClr val="{CYAN}"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr>'
+                 '<p:txBody><a:bodyPr wrap="none" lIns="45720" tIns="0" rIns="45720" bIns="0" anchor="ctr"><a:noAutofit/></a:bodyPr><a:lstStyle/>'
+                 f'<a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="en-US" sz="1200" b="1" spc="80"><a:solidFill><a:srgbClr val="{NAVY}"/></a:solidFill>'
+                 f'<a:latin typeface="Arial"/></a:rPr><a:t>{tag}</a:t></a:r></a:p></p:txBody></p:sp>')
+        foot = (f'<p:sp><p:nvSpPr><p:cNvPr id="9103" name="Footer"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>'
+                f'<a:xfrm><a:off x="{E(0.35)}" y="{E(7.1)}"/><a:ext cx="{E(9.3)}" cy="{E(0.3)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>'
+                '<p:txBody><a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"><a:noAutofit/></a:bodyPr><a:lstStyle/>'
+                f'<a:p><a:r><a:rPr lang="en-US" sz="900" spc="60"><a:solidFill><a:srgbClr val="6B7A8C"/></a:solidFill><a:latin typeface="Arial"/></a:rPr>'
+                f'<a:t>BLUE WATER OUTLOOK  ·  WEEKLY WEATHER BRIEFING  ·  {date_txt.upper()}</a:t></a:r></a:p></p:txBody></p:sp>')
+        if pro:
+            eyebrow = (f'<p:sp><p:nvSpPr><p:cNvPr id="9102" name="Section label"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>'
+                       f'<a:xfrm><a:off x="{E(0.5)}" y="{E(0.25)}"/><a:ext cx="{E(6.0)}" cy="{E(0.25)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>'
+                       '<p:txBody><a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="b"><a:noAutofit/></a:bodyPr><a:lstStyle/>'
+                       f'<a:p><a:r><a:rPr lang="en-US" sz="1100" b="1" spc="150"><a:solidFill><a:srgbClr val="{SLATE}"/></a:solidFill>'
+                       f'<a:latin typeface="Arial"/></a:rPr><a:t>{tag}</a:t></a:r></a:p></p:txBody></p:sp>')
+            x = x.replace("</p:spTree>", eyebrow + foot + "</p:spTree>", 1)
+        else:
+            x = x.replace("</p:grpSpPr>", "</p:grpSpPr>" + band, 1)
+            x = x.replace("</p:spTree>", tagsp + foot + "</p:spTree>", 1)
+        files[name] = x.encode("utf8")
+        files[f"ppt/slides/_rels/slide{n}.xml.rels"] = rels.encode("utf8")
 
 
 def write_index(outdir, st):
