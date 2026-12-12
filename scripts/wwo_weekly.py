@@ -51,10 +51,10 @@ FORECAST_SLIDES = [17, 20, 21]  # one per town in TOWNS, titled with the town na
 # Broadcast look: navy title band, cyan section tag, framed maps, footer (template slide numbers)
 STYLE = "professional"   # "professional" (clean, white, navy titles) or "broadcast" (navy title band)
 NAVY, CYAN, SLATE = "0B2545", "00B4D8", "4A6B8A"
-SECTIONS = {6: "LAST WEEK", 7: "LAST WEEK", 8: "LAST WEEK", 9: "LAST WEEK", 10: "IN FOCUS", 11: "RIVERS",
+SECTIONS = {6: "", 7: "LAST WEEK", 8: "LAST WEEK", 9: "LAST WEEK", 10: "", 11: "",
             12: "THE PATTERN", 13: "THE PATTERN", 14: "THE WEEK AHEAD", 15: "THE WEEK AHEAD", 16: "THE WEEK AHEAD",
-            17: "LOCAL FORECAST", 18: "TAKEAWAYS", 19: "EXTENDED OUTLOOK", 20: "LOCAL FORECAST", 21: "LOCAL FORECAST",
-            23: "LONG RANGE"}
+            17: "LOCAL FORECAST", 18: "", 19: "EXTENDED OUTLOOK", 20: "LOCAL FORECAST", 21: "LOCAL FORECAST",
+            23: ""}
 
 CPC = "https://www.cpc.ncep.noaa.gov/products"
 HPRCC = "https://hprcc.unl.edu/products/maps/acis"
@@ -626,6 +626,12 @@ def main():
         files[f"ppt/slides/slide{n}.xml"] = x.encode("utf8")
 
     # --- Broadcast look
+    for n in (1, 2, 3, 4):
+        x = slide_xml(n)
+        x = re.sub(r"<p:sp>(?:(?!</p:sp>).)*?</p:sp>",
+                   lambda sm: "" if "".join(re.findall(r"<a:t>([^<]*)", sm.group(0))).strip() == "Headline" else sm.group(0),
+                   x, flags=re.S)
+        files[f"ppt/slides/slide{n}.xml"] = x.encode("utf8")
     restyle(files, date_txt)
 
     # --- Delete slides
@@ -773,7 +779,7 @@ def restyle(files, date_txt):
                 f'<a:p><a:r><a:rPr lang="en-US" sz="900" spc="60"><a:solidFill><a:srgbClr val="6B7A8C"/></a:solidFill><a:latin typeface="Arial"/></a:rPr>'
                 f'<a:t>BLUE WATER OUTLOOK  ·  WEEKLY WEATHER BRIEFING  ·  {date_txt.upper()}</a:t></a:r></a:p></p:txBody></p:sp>')
         if pro:
-            eyebrow = (f'<p:sp><p:nvSpPr><p:cNvPr id="9102" name="Section label"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>'
+            eyebrow = "" if not tag else (f'<p:sp><p:nvSpPr><p:cNvPr id="9102" name="Section label"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>'
                        f'<a:xfrm><a:off x="{E(0.5)}" y="{E(0.25)}"/><a:ext cx="{E(6.0)}" cy="{E(0.25)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>'
                        '<p:txBody><a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="b"><a:noAutofit/></a:bodyPr><a:lstStyle/>'
                        f'<a:p><a:r><a:rPr lang="en-US" sz="1100" b="1" spc="150"><a:solidFill><a:srgbClr val="{SLATE}"/></a:solidFill>'
@@ -781,7 +787,7 @@ def restyle(files, date_txt):
             x = x.replace("</p:spTree>", eyebrow + foot + "</p:spTree>", 1)
         else:
             x = x.replace("</p:grpSpPr>", "</p:grpSpPr>" + band, 1)
-            x = x.replace("</p:spTree>", tagsp + foot + "</p:spTree>", 1)
+            x = x.replace("</p:spTree>", (tagsp if tag else "") + foot + "</p:spTree>", 1)
         files[name] = x.encode("utf8")
         files[f"ppt/slides/_rels/slide{n}.xml.rels"] = rels.encode("utf8")
 
