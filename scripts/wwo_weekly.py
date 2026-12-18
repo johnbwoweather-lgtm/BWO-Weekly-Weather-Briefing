@@ -12,6 +12,7 @@ What it does
 - Puts the build date on the title slides and the valid dates on the Temperature slide.
 - If an image can't be downloaded, the template's old picture stays and the problem is
   listed in status.json and printed as a GitHub warning.
+- Fills Last Week, Precipitation, Snow, In Focus and the jet stream loop from your own maps page.
 
 Edit TOWNS to change the forecast locations (slides 17, 20, 21, 24-26; wind table on 5 and 18).
 """
@@ -41,11 +42,18 @@ TOWNS = [
 GUST_FLAG_MPH = 35
 
 # Pictures removed so these slides stay blank for your own images: (slide, picture in template)
-BLANK = [(5, "image8.png"), (6, "image10.png"), (10, "image14.png"), (7, "image11.png"), (12, "image19.gif"), (13, "image20.png"), (13, "image21.png"), (13, "image22.png"),
+BLANK = [(5, "image8.png"), (12, "image19.gif"), (13, "image20.png"), (13, "image21.png"), (13, "image22.png"),
          (14, "image23.png"), (14, "image24.png"), (14, "image25.png"), (15, "image15.png"),
          (22, "image41.png"), (19, "image30.png"),
-         (8, "image12.png"), (11, "image17.png"), (23, "image43.png")]
+         (11, "image17.png"), (23, "image43.png")]
 BLANK_SLIDES = [7, 8, 11, 12, 13, 14, 23]  # on these, everything but the slide title is removed
+# Slides filled from your own maps page (bwoweather.com/maps): slide, picture in template, map key, what it is, oldest allowed (hours)
+MAPS = "https://raw.githubusercontent.com/johnbwoweather-lgtm/Weather-Summary/sandbox-maps/"
+SITE_MAPS = [(6, "image10.png", "week_past", "last week's significant weather", 36),
+             (7, "image11.png", "rainp7", "precipitation, past 7 days", 36),
+             (8, "image12.png", "sf7d", "snowfall, past 7 days", 36),
+             (10, "image14.png", "week_ahead", "this week's weather hazards", 36)]
+LOOP_SLIDE, LOOP = 12, "loop_pattern"   # jet stream loop with a Start / Stop button
 DELETE_SLIDES = [24, 25, 26]  # slides removed from the deck (numbers as in the template)
 FORECAST_SLIDES = [17, 20, 21]  # one per town in TOWNS, titled with the town name
 
@@ -576,6 +584,27 @@ def main():
     job(9, "image13.png", "7-day temperature departure (HPRCC/ACIS)", lambda: get_image(f"{HPRCC}/7dTDeptUS.png"))
     # (kept blank by request) job(10, "image14.png", "Days 3-7 hazards outlook (BWO)", lambda: local_or_url("docs/days3-7.png", SITE + "days3-7.png"))
     # (kept blank by request) job(11, "image17.png", "Significant river flood outlook (NWS)", lambda: local_or_url("docs/mirror/National_FHO.png", "https://www.weather.gov/images/owp/FHO/National/National_FHO.png"))
+    # --- Your own maps. If one can't be fetched the slide is left blank, never filled with an old map.
+    site = {}
+    try:
+        site = json.loads(fetch(MAPS + "status.json"))
+    except Exception as e:  # noqa: BLE001
+        warn(f"maps page: status could not be read ({e})")
+
+    def age(m):
+        return (NOW - datetime.fromisoformat(m["updated"].replace("Z", "+00:00"))).total_seconds() / 3600 if m.get("updated") else None
+
+    for n, media, key, what, oldest in SITE_MAPS:
+        try:
+            m = site.get("maps", {}).get(key)
+            if not m:
+                raise OSError("not on the maps page")
+            h = age(m); put(n, media, get_image(f"{MAPS}{key}.png"), what)
+            if h is None or h > oldest:
+                warn(f"slide {n} ({what}): the map on your website is out of date" + (f" (made {h / 24:.1f} days ago)" if h else ""))
+        except Exception as e:  # noqa: BLE001
+            drop(n, media); warn(f"slide {n} ({what}) was left blank: {e}")
+
     # --- Pattern
     job(15, "image26.gif", "7-day precipitation forecast (WPC)", lambda: get_image("https://www.wpc.ncep.noaa.gov/qpf/p168i.gif"))
     job(16, "image27.png", "3-day snowfall forecast (NWS NDFD)", lambda: get_image(f"{ERH}/CONUS_Snow.png"))
@@ -628,6 +657,14 @@ def main():
                    x, flags=re.S)
         files[f"ppt/slides/slide{n}.xml"] = x.encode("utf8")
     restyle(files, date_txt)
+    try:
+        info = next(x for x in site.get("loops", []) if x["key"] == LOOP)
+        add_loop(files, LOOP_SLIDE, fetch(f"{MAPS}{LOOP}.mp4"), get_image(f"{MAPS}{info['frames'][0]}.png"), info["title"], 750 * (len(info["frames"]) - 1) + 1500)
+        print(f"slide {LOOP_SLIDE}: {info['title']}")
+        if (age(info) or 99) > 36:
+            warn(f"slide {LOOP_SLIDE}: the jet stream loop on your website is out of date")
+    except Exception as e:  # noqa: BLE001
+        warn(f"slide {LOOP_SLIDE} (jet stream loop) was left blank: {e or type(e).__name__}")
 
     # --- Delete slides
     pres = files["ppt/presentation.xml"].decode("utf8")
@@ -677,6 +714,34 @@ def main():
     (OUTDIR / "status.json").write_text(json.dumps(status, indent=1))
     write_index(OUTDIR, status)
     print(f"Wrote {out}  ({len(warnings)} warning(s))")
+
+
+def add_loop(files, n, mp4, poster, title, ms):
+    """Put a repeating video on slide n, with a Start / Stop button under it."""
+    from loop_ppt import button_xml, timing
+    E = lambda inch: int(inch * EMU)
+    if b"ftyp" not in mp4[:16]:
+        raise OSError("the loop is not a video file")
+    name, rname = f"ppt/slides/slide{n}.xml", f"ppt/slides/_rels/slide{n}.xml.rels"
+    files["ppt/media/wwo_loop.mp4"] = mp4
+    buf = io.BytesIO(); poster.resize((1600, 900), Image.LANCZOS).save(buf, "PNG"); files["ppt/media/wwo_loop_poster.png"] = buf.getvalue()
+    R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    rels = "".join(f'<Relationship Id="{i}" Type="{t}" Target="../media/{f}"/>' for i, t, f in (
+        ("rIdLoopV", R + "/video", "wwo_loop.mp4"), ("rIdLoopM", "http://schemas.microsoft.com/office/2007/relationships/media", "wwo_loop.mp4"), ("rIdLoopP", R + "/image", "wwo_loop_poster.png")))
+    files[rname] = files[rname].decode("utf8").replace("</Relationships>", rels + "</Relationships>").encode("utf8")
+    w, h = E(9.4), E(9.4 * 9 / 16); x, y = (E(10) - w) // 2, E(1.18); V, B = 9201, 9202; label = title.replace("&", "&amp;")
+    pic = (f'<p:pic><p:nvPicPr><p:cNvPr id="{V}" name="{label}" descr="{label}"><a:hlinkClick r:id="" action="ppaction://media"/></p:cNvPr><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>'
+           '<p:nvPr><a:videoFile r:link="rIdLoopV"/><p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"><p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" r:embed="rIdLoopM"/></p:ext></p:extLst></p:nvPr></p:nvPicPr>'
+           f'<p:blipFill><a:blip r:embed="rIdLoopP"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>')
+    s = files[name].decode("utf8").replace("</p:spTree>", pic + button_xml(B, (E(10) - E(1.8)) // 2, E(6.56), E(1.8), E(.4)) + "</p:spTree>", 1)
+    s = re.sub(r"<p:timing\b.*?</p:timing>|<p:timing/>", "", s, flags=re.S)
+    anim = timing(V, B, ms); tail = s.rindex("</p:spTree>"); k = s.find("<p:extLst>", s.index("</p:cSld>", tail))     # timing goes after the color map and transition, before extLst
+    k = k if k >= 0 else s.rindex("</p:sld>")
+    files[name] = (s[:k] + anim + s[k:]).encode("utf8")
+    ct = files["[Content_Types].xml"].decode("utf8")
+    if 'Extension="mp4"' not in ct:
+        ct = re.sub(r"(<Types[^>]*>)", r'\1<Default Extension="mp4" ContentType="video/mp4"/>', ct, count=1)
+    files["[Content_Types].xml"] = ct.encode("utf8")
 
 
 def restyle(files, date_txt):
