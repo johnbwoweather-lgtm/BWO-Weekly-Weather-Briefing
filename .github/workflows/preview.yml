@@ -1,0 +1,21 @@
+name: Deck preview
+# Temporary: builds the deck and saves it on the "deck-preview" branch. The published deck is not touched.
+on:
+  push:
+    branches: [deck-preview-src]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install --quiet pillow && sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+      - run: python3 scripts/wwo_weekly.py WWO_Weekly_template.pptx site
+      - run: |
+          cd site && git init -q -b deck-preview && git add -A
+          git -c user.name="BWO Weather Bot" -c user.email="johnbwoweather-lgtm@users.noreply.github.com" commit -q -m "Deck preview"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" deck-preview
